@@ -42,7 +42,7 @@ if(m.kind=='pay'){let l=items(x).find(i=>i.id==m.source);if(l?.owner==n)r+=m.val
 if(m.kind=='transfer'&&m.person==n)r+=m.dir=='out'?-m.value:m.value}return r}
 function schedule(x,q){let credit=sum(q.lines,l=>paid(x,l.id));return q.plan.map(p=>{let applied=Math.min(p.value,credit);credit-=applied;return {...p,rest:p.value-applied}})}
 const overdue=x=>sum(accepted(x),q=>sum(schedule(x,q).filter(p=>late(p.due)),p=>p.rest)),nav=['Painel','Obras','Clientes','Agenda','Orçamentos','Conta-corrente','Despesas','Horas','Documentos','Configuração','Sistema','Mapa','Planeamento','Sócios','Piloto privado'],icons=['◫','▤','◎','◷','≡','€','↗','◴','▱','⚙','◇','⌖','▥','⇄','◈']
-function go(p){if(page=='Piloto privado')closePilot();page=p;office='';filter=query=stageFilter=cid='';render();scrollTo(0,0)}
+function go(p){if(page=='Piloto privado'){closePilot();if(p!='Piloto privado'&&location.hash=='#piloto')history.replaceState(null,'',location.pathname)}page=p;office='';filter=query=stageFilter=cid='';render();scrollTo(0,0)}
 function detail(id,t='Resumo'){wid=id;tab=t;page='Ficha de obra';render();scrollTo(0,0)}
 const gotoW=(x,t='Resumo')=>"detail('"+x.id+"','"+t+"')",jump=(x,t)=>link(x.title,gotoW(x,t)),newW=()=>btn('＋ Nova obra','workForm()','primary')
 function render(){
@@ -226,9 +226,24 @@ return panel('Decisões pendentes',r.slice(0,5).map(([x,t])=>'<div class="line">
 
 let sb,cloudRows=[[],[],[]],cloudSession=false,cloudTimer
 const entities=['ag_clients','ag_works','ag_tasks'],cStates=['Planeada','Em curso','Bloqueada','Concluída']
-function pilot(){return title('Piloto privado',btn('Voltar à demonstração',"go('Painel')"))+note('Ambiente de testes separado · Apenas para contas previamente autorizadas. Clientes, obras e tarefas são partilhados nesta área. Não introduza informação real nesta fase.')+'<div id="pilotBox">'+panel('Acesso da equipa','<form id="cloudLogin" onsubmit="loginPilot(event)"><div class="fields">'+req('mail','Email','','email')+F('pass','Palavra-passe','','password','required autocomplete="current-password"')+'</div><button class="primary">Iniciar sessão</button></form><p id="cErr" role="alert"></p>')+'</div>'}
+function pilot(){return title('Piloto privado',btn('Voltar à demonstração',"go('Painel')"))+note('Ambiente de testes separado · Apenas para contas previamente autorizadas. Clientes, obras e tarefas são partilhados nesta área. Não introduza informação real nesta fase.')+'<div id="pilotBox">'+panel('Acesso da equipa','<form id="cloudLogin" onsubmit="loginPilot(event)"><div class="fields">'+req('mail','Email','','email')+F('pass','Palavra-passe','','password','required autocomplete="current-password"')+'</div><button class="primary">Iniciar sessão</button> '+btn('Primeiro acesso','activation()')+'</form><p id="cErr" role="alert"></p>')+'</div>'}
 function closePilot(){clearTimeout(cloudTimer);cloudRows=[[],[],[]];cloudSession=false;let client=sb;sb=null;if(client)client.auth.signOut({scope:'local'}).catch(()=>{});$('dlg').close();$('dlg').innerHTML='';$('paper').innerHTML=''}
 function cGuard(){clearTimeout(cloudTimer);cloudTimer=setTimeout(()=>{if(page=='Piloto privado'){closePilot();go('Painel');toast('Sessão do piloto encerrada.')}},900000)}
+function activation(){
+ $('pilotBox').innerHTML=panel('Primeiro acesso',sub('Use o email autorizado e o código de utilização única recebido. Depois, configure uma aplicação de autenticação para iniciar sessão.')+'<form id="activateForm"><div class="fields">'+req('mail','Email autorizado','','email')+F('activation','Código de ativação','','text','required autocomplete="off"')+F('pass','Nova palavra-passe · 12 a 72 caracteres','','password','required minlength="12" maxlength="72" autocomplete="new-password"')+F('repeat','Confirmar palavra-passe','','password','required autocomplete="new-password"')+'</div><button class="primary">Ativar e continuar</button> '+btn('Já tenho conta',"go('Piloto privado')")+'</form><p id="cErr" role="alert"></p>')
+ $('activateForm').onsubmit=async e=>{
+ e.preventDefault();let f=e.target,v=new FormData(f),password=v.get('pass'),code=v.get('activation').trim().toLowerCase(),email=v.get('mail').trim().toLowerCase()
+ if(password!==v.get('repeat'))return $('cErr').textContent='As palavras-passe não coincidem.'
+ if(!/^[a-f0-9]{32}$/.test(code)||new TextEncoder().encode(password).length>72)return $('cErr').textContent='Verifique os 32 caracteres do código e o limite de 72 bytes da palavra-passe.'
+ f.querySelector('.primary').disabled=true;$('cErr').textContent='A validar…'
+ try{let r=await fetch('https://fdimzaltqzbcsubqyujv.supabase.co/functions/v1/activate-pilot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,code})})
+ if(!f.isConnected)return
+ if(!r.ok||!(await r.json()).ok){$('cErr').textContent=r.status==403?'Código inválido, expirado ou já usado. Se a conta já foi ativada, escolha Já tenho conta.':'Ativação não confirmada. Tente iniciar sessão ou peça novo código ao administrador.';return}
+ f.reset();$('view').innerHTML=pilot();let login=$('cloudLogin');login.elements.mail.value=email;login.elements.pass.value=password;login.requestSubmit()
+ }catch{if(f.isConnected)$('cErr').textContent='Verifique a ligação. Se o código já foi utilizado, tente iniciar sessão.'}finally{f.querySelector('.primary').disabled=false}
+ }
+}
+
 async function loginPilot(e){
 e.preventDefault();let f=e.target,data=new FormData(f);f.reset();f.querySelector('button').disabled=true
 try{if(!window.supabase)await new Promise((ok,no)=>{let tag=document.createElement('script');tag.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.90.1/dist/umd/supabase.js';tag.integrity='sha384-A96WC0YlXhym5v/O6jMcQqnXprquR8locjmdIeVbVZ/tg/yqXGcljOIlxs5TUVKG';tag.crossOrigin='anonymous';tag.onload=ok;tag.onerror=no;document.head.appendChild(tag)})
@@ -276,5 +291,5 @@ form('Confirmar importação','<div class="full">'+note(importPlan.length+' obra
 
 
 let db=JSON.parse(localStorage.getItem(key)||'null')||seed(),saved=JSON.stringify(db),user=1,page='Painel',wid=db.works[0]?.id,tab='Resumo',query='',filter='',stageFilter='',cid='',timer
-upgrade(db);setup31();render()
+upgrade(db);setup31();if(location.hash=='#piloto')page='Piloto privado';render();addEventListener('hashchange',()=>{if(location.hash=='#piloto')go('Piloto privado')})
 </script></html>
